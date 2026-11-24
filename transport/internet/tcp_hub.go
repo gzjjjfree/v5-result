@@ -2,6 +2,7 @@ package internet
 
 import (
 	"context"
+	"syscall"
 
 	"github.com/gzjjjfree/v5-result/common/net"
 )
@@ -98,4 +99,37 @@ func ListenSystem(ctx context.Context, addr net.Addr, sockopt *SocketConfig) (ne
 // v2ray:api:beta
 func ListenSystemPacket(ctx context.Context, addr net.Addr, sockopt *SocketConfig) (net.PacketConn, error) {
 	return effectiveListener.ListenPacket(ctx, addr, sockopt)
+}
+
+// protectPacketConn applies outbound socket protection when a PacketConn exposes SyscallConn.
+func protectPacketConn(ctx context.Context, conn net.PacketConn, addr net.Addr) error {
+	socketProtectMu.RLock()
+	hasProtect := socketProtectFunc != nil
+	socketProtectMu.RUnlock()
+	if !hasProtect || conn == nil {
+		return nil
+	}
+
+	sc, ok := conn.(syscall.Conn)
+	if !ok {
+		return nil
+	}
+	rawConn, err := sc.SyscallConn()
+	if err != nil {
+		return err
+	}
+
+	var addrStr string
+	if addr != nil {
+		addrStr = addr.String()
+	}
+
+	var protectErr error
+	err = rawConn.Control(func(fd uintptr) {
+		protectErr = protectOutboundSocket(ctx, "udp", addrStr, fd)
+	})
+	if err != nil {
+		return err
+	}
+	return protectErr
 }

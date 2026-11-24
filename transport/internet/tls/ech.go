@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -38,9 +39,6 @@ var (
 // sig: 信号通道
 func GetECHConfigBackground(serverName string, workerDomain string, addresses []string) {
 	fmt.Println("[ECH] 后台同步协程已启动，等待信号...")
-
-	// 启动时先主动同步一次，确保初始状态是最新的
-	//doUpdate(ctx, serverName, workerDomain, addresses)
 
 	// 封装一个带锁的更新函数（带冷却防抖机制）
 	safeUpdate := func(target string) {
@@ -107,9 +105,8 @@ func doUpdate(ctx context.Context, serverName string, workerDomain string, addre
 
 	targetDomain := serverName
 
-	// 构造完整的请求 URL
-	// curl.exe -v --resolve 自定义域名:443:104.16.123.99 "https://自定义域名/getech?domain=serverName"
-	finalUrl := fmt.Sprintf("https://%s/getech?domain=%s", workerDomain, targetDomain)
+	// 构造规范的请求 URL
+	finalUrl := fmt.Sprintf("https://%s/v1/ech?domain=%s", workerDomain, url.QueryEscape(targetDomain))
 
 	// 2. 开始轮询重试
 	var body []byte
@@ -120,9 +117,11 @@ func doUpdate(ctx context.Context, serverName string, workerDomain string, addre
 
 		transport := &http.Transport{
 			DialContext: func(dialCtx context.Context, network, addr string) (net.Conn, error) {
-				// 设置拨号超时，防止在单个 IP 上卡死太久
-				dialer := &net.Dialer{Timeout: 3 * time.Second}
-				return dialer.DialContext(ctx, network, cfIP)
+				dest, err := net.ParseDestination(network + ":" + cfIP)
+				if err != nil {
+					return nil, err
+				}
+				return internet.DialSystem(dialCtx, dest, nil)
 			},
 			TLSClientConfig: &tls.Config{
 				ServerName: workerDomain,
@@ -205,34 +204,6 @@ func ApplyECH(c *Config, config *tls.Config) error {
 	config.EncryptedClientHelloConfigList = echConfig
 	return nil
 }
-
-//func ApplyECH(c *Config, config *tls.Config) error { //
-//	var ECHConfig []byte
-//	var err error
-//	var domain string
-//
-//	if len(c.EchConfig) > 0 {
-//		ECHConfig = c.EchConfig
-//	} else { // ECH config > DOH lookup
-//		if c.EchQueryDomain == "" {
-//			domain = config.ServerName
-//		} else {
-//			domain = c.EchQueryDomain
-//		}
-//		addr := net.ParseAddress(domain)
-//		if !addr.Family().IsDomain() {
-//			return newError("Using DOH for ECH needs SNI")
-//		}
-//		ECHConfig, err = QueryRecord(addr.Domain(), c.Ech_DOHserver)
-//		if err != nil {
-//			fmt.Println(err)
-//			return err
-//		}
-//	}
-//
-//	config.EncryptedClientHelloConfigList = ECHConfig
-//	return nil
-//}
 
 type record struct {
 	record []byte

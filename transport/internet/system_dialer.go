@@ -2,6 +2,7 @@ package internet
 
 import (
 	"context"
+	"sync"
 	"syscall"
 	"time"
 
@@ -9,7 +10,35 @@ import (
 	"github.com/gzjjjfree/v5-result/common/session"
 )
 
-var effectiveSystemDialer SystemDialer = &DefaultSystemDialer{}
+var (
+	effectiveSystemDialer SystemDialer = &DefaultSystemDialer{}
+	socketProtectMu       sync.RWMutex
+	socketProtectFunc     func(fd int) bool
+)
+
+// SetSocketProtectFunc registers a platform callback (such as Android VpnService.protect)
+// to protect outbound socket file descriptors before connection establishment.
+func SetSocketProtectFunc(fn func(fd int) bool) {
+	socketProtectMu.Lock()
+	defer socketProtectMu.Unlock()
+	socketProtectFunc = fn
+}
+
+func protectOutboundSocket(ctx context.Context, network, address string, fd uintptr) error {
+	socketProtectMu.RLock()
+	fn := socketProtectFunc
+	socketProtectMu.RUnlock()
+
+	if fn == nil {
+		return nil
+	}
+	if ok := fn(int(fd)); !ok {
+		err := newError("failed to protect socket fd=", int(fd), " for ", network, " ", address)
+		err.WriteToLog(session.ExportIDToError(ctx))
+		return err
+	}
+	return nil
+}
 
 type SystemDialer interface {
 	Dial(ctx context.Context, source net.Address, destination net.Destination, sockopt *SocketConfig) (net.Conn, error)
@@ -56,6 +85,11 @@ func (d *DefaultSystemDialer) Dial(ctx context.Context, src net.Address, dest ne
 		}
 		destAddr, err := net.ResolveUDPAddr("udp", dest.NetAddr())
 		if err != nil {
+			_ = packetConn.Close()
+			return nil, err
+		}
+		if err := protectPacketConn(ctx, packetConn, destAddr); err != nil {
+			_ = packetConn.Close()
 			return nil, err
 		}
 		return &packetConnWrapper{
@@ -82,9 +116,18 @@ func (d *DefaultSystemDialer) Dial(ctx context.Context, src net.Address, dest ne
 		}
 	}
 
-	if sockopt != nil || len(d.controllers) > 0 {
+	socketProtectMu.RLock()
+	hasProtect := socketProtectFunc != nil
+	socketProtectMu.RUnlock()
+
+	if hasProtect || sockopt != nil || len(d.controllers) > 0 {
 		dialer.Control = func(network, address string, c syscall.RawConn) error {
-			return c.Control(func(fd uintptr) {
+			var controlErr error
+			err := c.Control(func(fd uintptr) {
+				if err := protectOutboundSocket(ctx, network, address, fd); err != nil {
+					controlErr = err
+					return
+				}
 				if sockopt != nil {
 					if err := applyOutboundSocketOptions(network, address, fd, sockopt); err != nil {
 						newError("failed to apply socket options").Base(err).WriteToLog(session.ExportIDToError(ctx))
@@ -102,6 +145,10 @@ func (d *DefaultSystemDialer) Dial(ctx context.Context, src net.Address, dest ne
 					}
 				}
 			})
+			if err != nil {
+				return err
+			}
+			return controlErr
 		}
 	}
 
