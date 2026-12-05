@@ -55,8 +55,8 @@ func Dial(ctx context.Context, dest net.Destination, streamSettings *internet.Me
 					// --- 频率限制逻辑开始 ---
 					lastUpdateMu.Lock()
 					lastTime, exists := lastUpdateMap[targetDomain]
-					// 如果距离上次更新不足 1 分钟，则不再触发更新，避免频繁触发导致的资源浪费
-					if !exists || time.Since(lastTime) > 1*time.Minute {
+					// 如果距离上次更新不足 15 秒，则不再触发更新，避免频繁触发导致的资源浪费
+					if !exists || time.Since(lastTime) > 15*time.Second {
 						lastUpdateMap[targetDomain] = time.Now()
 						lastUpdateMu.Unlock()
 

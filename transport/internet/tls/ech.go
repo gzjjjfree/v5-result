@@ -39,8 +39,7 @@ var (
 func GetECHConfigBackground(serverName string, workerDomain string, addresses []string) {
 	fmt.Println("[ECH] 后台同步协程已启动，等待信号...")
 
-	// 启动时先主动同步一次，确保初始状态是最新的
-	//doUpdate(ctx, serverName, workerDomain, addresses)
+	// 启动时先主动同步一次，确保初始状态是最新的（safeUpdate(serverName) 在下方执行）
 
 	// 封装一个带锁的更新函数（带冷却防抖机制）
 	safeUpdate := func(target string) {

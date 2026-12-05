@@ -634,17 +634,17 @@ func (c *Config) Build() (*core.Config, error) {
 							}
 						}
 					case "vmess":
-						// 如果是 VMess，修改第一个 receiver 的地址
-						if vmess, ok := settingsMap["Receivers"].([]any); ok && len(vmess) > 0 {
+						// 如果是 VMess，修改第一个 vnext 的地址（JSON 字段为小写 vnext）
+						if vmess, ok := settingsMap["vnext"].([]any); ok && len(vmess) > 0 {
 							if firstvmess, ok := vmess[0].(map[string]interface{}); ok {
 								firstvmess["address"] = d[i].Addresses.String()
 							}
 						}
 					case "trojan":
-						// 如果是 Trojan 或 Shadowsocks 同字段 Servers
-						if trojan, ok := settingsMap["Servers"].([]any); ok && len(trojan) > 0 {
+						// 如果是 Trojan，修改第一个 servers 条目的 address 字段（JSON 字段为小写 servers）
+						if trojan, ok := settingsMap["servers"].([]any); ok && len(trojan) > 0 {
 							if firsttrojan, ok := trojan[0].(map[string]any); ok {
-								firsttrojan["Servers"] = d[i].Addresses.String()
+								firsttrojan["address"] = d[i].Addresses.String()
 							}
 						}
 					default:
