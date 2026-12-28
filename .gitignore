@@ -37,4 +37,5 @@ ARCH_NOTES.md
 config.json
 result*
 v5-result*
+!v5-result.service
 logmsg/

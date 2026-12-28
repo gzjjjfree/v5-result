@@ -1,0 +1,35 @@
+# 直接编辑系统服务文件
+# sudo nano /usr/lib/systemd/system/v5-result.service
+
+[Unit]
+Description=Go Multi-Domain v5-result
+After=network.target
+# 崩溃-重启退避：60 秒窗口内最多允许 5 次重启，避免配置错误时无限快速重启
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+# 安全加固：以专用非 root 用户运行（deploy.sh 已创建 webserver 用户并 chown 部署目录）。
+# v5-result 仅监听 127.0.0.1:10001（非特权端口），不需要特权端口或原始套接字，
+# 不保留任何 capability，最小化后端被入侵时的影响面
+User=webserver
+# 空集：不保留任何 root 能力
+CapabilityBoundingSet=
+# 禁止通过 setuid 等提权，防止进程被利用获取更高权限
+NoNewPrivileges=true
+# /usr、/boot、/etc 只读，防止被篡改；v5-result 部署在 /usr/local 下，
+# 运行期需读写自身目录（配置、日志），故单独放行该目录
+ProtectSystem=full
+ReadWritePaths=/usr/local/myserver/v5-result
+# 独立的 /tmp 命名空间，防止与其他进程互相窥探临时文件
+PrivateTmp=true
+# 你的程序存放的目录
+WorkingDirectory=/usr/local/myserver/v5-result
+# 程序执行路径
+ExecStart=/usr/local/myserver/v5-result/v5-result run -c v5_conf.json
+# 崩溃后自动重启，重启前等待 5 秒（退避，避免崩溃循环打满 CPU/日志）
+Restart=always
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target
