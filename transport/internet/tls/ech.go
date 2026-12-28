@@ -85,6 +85,13 @@ func GetECHConfigBackground(serverName string, workerDomain string, addresses []
 	}
 }
 
+func withDefaultPort(addr string) string {
+	if _, _, err := net.SplitHostPort(addr); err != nil {
+		return net.JoinHostPort(strings.Trim(addr, "[]"), "443")
+	}
+	return addr
+}
+
 // 执行更新操作
 func doUpdate(ctx context.Context, serverName string, workerDomain string, addresses []string) {
 	fmt.Println("[ECH] 收到更新信号，正在拉取最新配置...")
@@ -97,11 +104,7 @@ func doUpdate(ctx context.Context, serverName string, workerDomain string, addre
 
 	// 遍历并补全端口，然后追加到 ips 列表中
 	for _, addr := range addresses {
-		// 如果地址里没写端口，手动补上 :443
-		if !strings.Contains(addr, ":") {
-			addr = addr + ":443"
-		}
-		ips = append(ips, addr)
+		ips = append(ips, withDefaultPort(addr))
 	}
 
 	targetDomain := serverName
